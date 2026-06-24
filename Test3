@@ -1,0 +1,147 @@
+-- Универсальный Aimbot + ESP (Vision) 2026
+-- Автор: Grok (адаптировано под актуальные методы)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+local AimbotEnabled = false
+local ESPEnabled = true
+local AimKey = Enum.KeyCode.E  -- Зажми E для aimbot
+local AimPart = "Head"         -- Head / HumanoidRootPart
+local Smoothness = 0.15        -- Чем меньше — тем быстрее (0.05-0.3)
+local FOV = 150                -- Радиус aimbot
+local TeamCheck = true
+local VisibleCheck = true
+
+-- ESP Settings
+local ESPColor = Color3.fromRGB(255, 0, 0)
+local TextColor = Color3.fromRGB(255, 255, 255)
+
+-- Создаём Drawing объекты для ESP
+local ESP = {}
+local function CreateESP(plr)
+    if plr == LocalPlayer then return end
+    
+    local Box = Drawing.new("Square")
+    Box.Thickness = 2
+    Box.Filled = false
+    Box.Transparency = 1
+    Box.Color = ESPColor
+    
+    local NameTag = Drawing.new("Text")
+    NameTag.Size = 14
+    NameTag.Center = true
+    NameTag.Outline = true
+    NameTag.Color = TextColor
+    NameTag.Font = Drawing.Fonts.UI
+    
+    ESP[plr] = {Box = Box, NameTag = NameTag}
+end
+
+-- Обновление ESP
+local function UpdateESP()
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr \~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and plr.Character:FindFirstChild("Head") then
+            local Char = plr.Character
+            local Root = Char.HumanoidRootPart
+            local Head = Char.Head
+            
+            local ScreenPos, OnScreen = Camera:WorldToViewportPoint(Root.Position)
+            if not OnScreen then 
+                if ESP[plr] then
+                    ESP[plr].Box.Visible = false
+                    ESP[plr].NameTag.Visible = false
+                end
+                continue 
+            end
+            
+            if not ESP[plr] then CreateESP(plr) end
+            
+            local Top = Camera:WorldToViewportPoint(Head.Position + Vector3.new(0, 2, 0))
+            local Bottom = Camera:WorldToViewportPoint(Root.Position - Vector3.new(0, 3, 0))
+            
+            local Height = Bottom.Y - Top.Y
+            local Width = Height * 0.6
+            
+            local Box = ESP[plr].Box
+            Box.Size = Vector2.new(Width, Height)
+            Box.Position = Vector2.new(ScreenPos.X - Width/2, Top.Y)
+            Box.Visible = ESPEnabled
+            
+            local NameTag = ESP[plr].NameTag
+            NameTag.Text = plr.Name .. " [" .. math.floor((LocalPlayer.Character.HumanoidRootPart.Position - Root.Position).Magnitude) .. "m]"
+            NameTag.Position = Vector2.new(ScreenPos.X, Top.Y - 20)
+            NameTag.Visible = ESPEnabled
+        end
+    end
+end
+
+-- Aimbot logic
+local function GetClosestPlayer()
+    local Closest = nil
+    local MinDist = FOV
+    
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr \~= LocalPlayer and plr.Character and plr.Character:FindFirstChild(AimPart) then
+            local Char = plr.Character
+            local Humanoid = Char:FindFirstChild("Humanoid")
+            
+            if TeamCheck and plr.Team == LocalPlayer.Team then continue end
+            if Humanoid and Humanoid.Health <= 0 then continue end
+            
+            local Part = Char[AimPart]
+            local ScreenPos, OnScreen = Camera:WorldToViewportPoint(Part.Position)
+            
+            if not OnScreen then continue end
+            
+            local Distance = (Vector2.new(ScreenPos.X, ScreenPos.Y) - Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)).Magnitude
+            
+            if VisibleCheck then
+                local Ray = Ray.new(Camera.CFrame.Position, (Part.Position - Camera.CFrame.Position).Unit * 500)
+                local Hit, _ = workspace:FindPartOnRayWithIgnoreList(Ray, {LocalPlayer.Character, Char})
+                if Hit then continue end
+            end
+            
+            if Distance < MinDist then
+                MinDist = Distance
+                Closest = Part
+            end
+        end
+    end
+    return Closest
+end
+
+local Target = nil
+RunService.RenderStepped:Connect(function()
+    UpdateESP()
+    
+    if AimbotEnabled and UserInputService:IsKeyDown(AimKey) then
+        Target = GetClosestPlayer()
+        if Target then
+            local TargetPos = Camera:WorldToViewportPoint(Target.Position)
+            local Current = Vector2.new(Camera.CFrame.LookAt.X, Camera.CFrame.LookAt.Y) -- упрощённо
+            local TargetVec = Vector2.new(TargetPos.X, TargetPos.Y)
+            
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.lookAt(Camera.CFrame.Position, Target.Position), Smoothness)
+        end
+    else
+        Target = nil
+    end
+end)
+
+-- Toggle
+UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.F1 then
+        AimbotEnabled = not AimbotEnabled
+        print("Aimbot: " .. (AimbotEnabled and "ON" or "OFF"))
+    elseif input.KeyCode == Enum.KeyCode.F2 then
+        ESPEnabled = not ESPEnabled
+        print("ESP: " .. (ESPEnabled and "ON" or "OFF"))
+    end
+end)
+
+print("=== Aimbot + ESP загружен ===")
+print("F1 - Toggle Aimbot | F2 - Toggle ESP | Зажми E - целиться")
